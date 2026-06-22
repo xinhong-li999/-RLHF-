@@ -5,11 +5,9 @@ vlm_img_0001.jpg, vlm_img_0002.jpg, ...
 import os
 import glob
 
-# 目标目录
-TARGET_DIR = r"C:\Users\Administrator\Desktop\VLM_Base_Dataset"
+from config import IMAGE_DIR as TARGET_DIR, SUPPORTED_IMAGE_EXTS
 
-# 支持的图片扩展名（小写即可，Windows 大小写不敏感）
-EXTS = (".jpg", ".jpeg", ".png", ".bmp", ".gif", ".webp")
+EXTS = SUPPORTED_IMAGE_EXTS
 
 
 def main():

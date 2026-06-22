@@ -14,9 +14,11 @@ import time
 import requests
 
 # ======================== 配置 ========================
-IMAGE_DIR = r"C:\Users\Administrator\Desktop\VLM_Base_Dataset"
-OUTPUT_CSV = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dataset.csv")
-OLLAMA_URL = "http://localhost:11434/api/generate"
+from config import (
+    IMAGE_DIR, OUTPUT_CSV, OLLAMA_API, OLLAMA_MODEL,
+    OLLAMA_TIMEOUT, OLLAMA_TEMPERATURE, OLLAMA_MAX_TOKENS,
+    IMAGE_SERVER_URL, SUPPORTED_IMAGE_EXTS, HALLUCINATION_TEXTS,
+)
 
 # ======================== 错误注入规则 ========================
 ERROR_TRANSFORMS = [
@@ -52,13 +54,13 @@ def image_to_base64(image_path: str) -> str:
 def call_llava(image_path: str, prompt: str) -> str:
     """调用 Ollama LLaVA 模型"""
     b64 = image_to_base64(image_path)
-    resp = requests.post(OLLAMA_URL, json={
-        "model": "llava:7b",
+    resp = requests.post(OLLAMA_API, json={
+        "model": OLLAMA_MODEL,
         "prompt": prompt,
         "images": [b64],
         "stream": False,
-        "options": {"temperature": 0.7, "num_predict": 300}
-    }, timeout=180)
+        "options": {"temperature": OLLAMA_TEMPERATURE, "num_predict": OLLAMA_MAX_TOKENS}
+    }, timeout=OLLAMA_TIMEOUT)
     if resp.status_code != 200:
         raise RuntimeError(f"Ollama error: {resp.status_code} {resp.text[:200]}")
     return resp.json()["response"].strip()
@@ -67,14 +69,7 @@ def call_llava(image_path: str, prompt: str) -> str:
 def introduce_errors(text: str) -> str:
     """对描述文本注入错误：必加幻觉 + 随机选 1 个关键词变换"""
     # 始终添加物体幻觉
-    hallucinations = [
-        "。此外，画面中还隐约可见一只飞鸟掠过天空。",
-        "。值得注意的是，远处地面上散落着若干碎石。",
-        "。画面边缘处还有一个被忽略的红色标志牌。",
-        "。背景中依稀可辨一辆停靠的摩托车。",
-        "。左上角处有一盏未亮的路灯。",
-    ]
-    text = text.rstrip("。") + random.choice(hallucinations)
+    text = text.rstrip("。") + random.choice(HALLUCINATION_TEXTS)
 
     # 随机尝试关键词替换
     keyword_transforms = [
@@ -101,25 +96,39 @@ def introduce_errors(text: str) -> str:
     return result
 
 
-def main():
+def main(sample: int = 0):
+    """主函数
+    Args:
+        sample: 只处理前 N 张图片（0 = 全部）
+    """
     images = sorted([
         f for f in os.listdir(IMAGE_DIR)
-        if f.lower().endswith((".jpg", ".jpeg", ".png", ".bmp", ".gif", ".webp"))
+        if f.lower().endswith(SUPPORTED_IMAGE_EXTS)
     ])
     if not images:
         print(f"[ERROR] 未在 {IMAGE_DIR} 中找到图片。")
         return
 
-    total = len(images)
-    print(f"找到 {total} 张图片，开始用 LLaVA 生成描述...")
-    print(f"预计耗时: {total * 20 // 60} ~ {total * 40 // 60} 分钟\n")
+    if sample > 0:
+        images = images[:sample]
 
+    total = len(images)
+    est_sec = total * 35
+    print(f"找到 {total} 张图片，使用 {OLLAMA_MODEL} 生成描述...")
+    print(f"预计耗时: {est_sec // 60} 分 {est_sec % 60} 秒\n")
+
+    start_time = time.time()
     rows = []
+    failed = 0
+
     for i, img_name in enumerate(images):
         img_path = os.path.join(IMAGE_DIR, img_name)
-        print(f"[{i+1}/{total}] {img_name} ...")
+        elapsed = time.time() - start_time
+        eta = (elapsed / (i + 1)) * (total - i - 1) if i > 0 else 0
 
-        # 构造模型 B 的准确描述 prompt
+        print(f"[{i+1:03d}/{total}] {img_name}  "
+              f"({elapsed:.0f}s elapsed, ETA {eta:.0f}s) ...")
+
         prompt_b = (
             "请用一段连贯的中文详细描述这张图片的场景，包括："
             "主体对象、色彩光影、空间相对位置关系。"
@@ -128,34 +137,27 @@ def main():
 
         try:
             desc_b = call_llava(img_path, prompt_b)
-            # 清理可能的前缀
-            for prefix in ["描述：", "回答：", "这张图片", "画面中", "图中"]:
-                if desc_b.startswith(prefix):
-                    break  # "画面中" / "图中" 开头是正常的
-            if desc_b.startswith("描述：") or desc_b.startswith("回答："):
-                desc_b = desc_b.split("：", 1)[-1].strip()
-
-            # 生成模型 A 的含错描述
+            # 清理前缀
+            for bad in ["描述：", "回答："]:
+                if desc_b.startswith(bad):
+                    desc_b = desc_b.split("：", 1)[-1].strip()
             desc_a = introduce_errors(desc_b)
 
         except Exception as e:
             print(f"  !! 失败: {e}")
-            desc_b = f"（生成失败：{e}）"
-            desc_a = f"（生成失败：{e}）"
+            desc_b = f"（生成失败）"
+            desc_a = f"（生成失败）"
+            failed += 1
 
         rows.append({
-            "image": f"http://localhost:9999/{img_name}",
+            "image": f"{IMAGE_SERVER_URL}/{img_name}",
             "model_a_response": desc_a,
             "model_b_response": desc_b,
         })
 
-        print(f"  B: {desc_b[:80]}...")
-        print(f"  A: {desc_a[:80]}...")
-
-        # 每 10 张休息一下，避免压垮模型
         if (i + 1) % 10 == 0:
-            print(f"  -- 已完成 {i+1}/{total}，暂停 3 秒 --")
-            time.sleep(3)
+            print(f"  -- {i+1}/{total} done, {failed} failed --")
+            time.sleep(2)
 
     # 写入 CSV
     with open(OUTPUT_CSV, "w", newline="", encoding="utf-8-sig") as f:
@@ -164,10 +166,21 @@ def main():
         writer.writeheader()
         writer.writerows(rows)
 
-    print(f"\n[OK] 完成! {OUTPUT_CSV}")
-    print(f"   共 {len(rows)} 条记录")
-    print(f"   下一步: 导入到 Label Studio 项目")
+    total_time = time.time() - start_time
+    print(f"\n{'='*50}")
+    print(f"[OK] 完成! {OUTPUT_CSV}")
+    print(f"     总计 {len(rows)} 条 | 失败 {failed} 条 | "
+          f"耗时 {total_time//60:.0f}分{total_time%60:.0f}秒")
+    print(f"     下一步: 导入到 Label Studio 项目")
+    print(f"{'='*50}")
 
 
 if __name__ == "__main__":
-    main()
+    import argparse
+    parser = argparse.ArgumentParser(description="用 LLaVA 视觉模型生成多模态评测数据")
+    parser.add_argument("--sample", "-n", type=int, default=0,
+                        help="只处理前 N 张图片（默认 0 = 全部）")
+    parser.add_argument("--resume-from", type=int, default=1,
+                        help="从第 N 张图片开始（用于断点续跑）")
+    args = parser.parse_args()
+    main(sample=args.sample)

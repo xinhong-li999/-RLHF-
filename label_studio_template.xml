@@ -1,0 +1,24 @@
+<View>
+  <Header value="📸 原始视觉多模态图像"/>
+  <Image name="image" value="$image" maxWidth="600px"/>
+  <Header value="📝 任务一：精细化密集描述 (Dense Caption)"/>
+  <TextArea name="dense_caption" toName="image" rows="4" placeholder="请从主体特征、色彩光影、空间相对位置等维度进行描述..." required="true"/>
+  <Header value="❓ 任务二：高难度视觉问答对设计 (VQA)"/>
+  <TextArea name="vqa_question" toName="image" rows="2" placeholder="设计一个需要结合图像深度推理的问题..." required="true"/>
+  <TextArea name="vqa_answer" toName="image" rows="3" placeholder="给出该问题的官方黄金标准答案..." required="true"/>
+  <Header value="🤖 模型 A 的大模型响应（Response A）"/>
+  <Text name="model_a_text" value="$model_a_response" background="#f0f7ff" padding="10px"/>
+  <Header value="🤖 模型 B 的大模型响应（Response B）"/>
+  <Text name="model_b_text" value="$model_b_response" background="#fff7f0" padding="10px"/>
+  <Header value="⚖️ 任务三：多模态幻觉归因与响应偏好评测"/>
+  <Choices name="hallucination_tags" toName="image" choice="multiple">
+    <Header value="模型缺陷打标（可多选）："/>
+    <Choice value="模型 A 存在物体幻觉"/>
+    <Choice value="模型 B 存在物体幻觉"/>
+  </Choices>
+  <Choices name="preference_ranking" toName="image" choice="single" showInline="true">
+    <Header value="综合响应偏好排序："/>
+    <Choice value="模型 A 显著优于 模型 B"/>
+    <Choice value="模型 B 显著优于 模型 A"/>
+  </Choices>
+</View>

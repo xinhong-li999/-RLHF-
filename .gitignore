@@ -1,0 +1,10 @@
+__pycache__/
+.claude/
+*.pyc
+label_studio.sqlite3
+*.sqlite3
+temp_*
+models/
+data/
+build_quasi_yagi.py
+ssh_helper.py
